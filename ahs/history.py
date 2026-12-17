@@ -1,0 +1,89 @@
+"""Random histories from a seed, playing them, and shrinking a failing one."""
+import datetime
+import random
+
+from .loan import OPERATIONS, START, LoanUnderTest
+from .model import Violation
+
+AMOUNTS = [50, 100, 100.37, 155, 250, 400, 700]
+
+
+def generate(seed, length=14):
+    """The same seed always gives the same history. Each step has an operation, an amount, how many days
+    it is back-dated, a number used to pick a transaction or charge, and the day (from START) it runs on."""
+    rng = random.Random(seed)
+    steps, day = [], 0
+    for _ in range(length):
+        op = rng.choices([o for o, _ in OPERATIONS], [w for _, w in OPERATIONS])[0]
+        step = {"op": op, "amount": rng.choice(AMOUNTS), "back": rng.choice([0, 0, 0, 0, 1, 5, 12]), "pick": rng.randrange(6)}
+        day += rng.choice([0, 0, 0, 1, 3, 10, 20])
+        step["day"] = day
+        steps.append(step)
+    return steps
+
+
+def play(fineract, env, kind, steps, include_known=False):
+    """Play a history on a new loan. Returns (Violation or None, index of the failing step or number of steps).
+    Each step gets 'result': True accepted, False refused, None did not apply."""
+    fineract.set_business_date(START.isoformat())
+    loan = LoanUnderTest(fineract, env, kind, include_known)
+    current = 0
+    for i, step in enumerate(steps):
+        if step["day"] != current:
+            current = step["day"]
+            fineract.set_business_date((START + datetime.timedelta(current)).isoformat())
+        try:
+            step["result"] = loan.step(step, START + datetime.timedelta(current))
+        except Violation as v:
+            return v, i
+    return None, len(steps)
+
+
+def shrink(fineract, env, kind, steps, rule, include_known=False, budget=70):
+    """Remove steps and simplify values while the same rule still fails.
+    Returns (shorter steps, number of replays, final failure text)."""
+    replays = 0
+
+    def still_fails(candidate):
+        nonlocal replays
+        replays += 1
+        v, _ = play(fineract, env, kind, candidate, include_known)
+        return v is not None and v.rule == rule
+
+    v, i = play(fineract, env, kind, steps, include_known)
+    if not v or v.rule != rule:
+        return steps, replays, "NOT REPRODUCED"
+    # Keep only steps up to the failure that actually did something.
+    steps = [s for s in steps[:i + 1] if s.get("result") or s is steps[i]]
+
+    changed = True
+    while changed and replays < budget:
+        changed = False
+        for k in range(len(steps) - 2, -1, -1):          # try dropping each step (never the failing one)
+            candidate = steps[:k] + steps[k + 1:]
+            if still_fails(candidate):
+                steps, changed = candidate, True
+        for step in steps:                                # try plainer values
+            for field, plain in (("back", 0), ("pick", 0), ("amount", 100)):
+                if step[field] != plain:
+                    old, step[field] = step[field], plain
+                    if still_fails(steps):
+                        changed = True
+                    else:
+                        step[field] = old
+        same_day = [dict(s, day=0) for s in steps]         # try doing everything on one day
+        if any(s["day"] for s in steps) and still_fails(same_day):
+            steps, changed = same_day, True
+
+    v, _ = play(fineract, env, kind, steps, include_known)
+    return steps, replays, str(v)
+
+
+def describe(kind, steps):
+    """Plain Given/When text for a shrunk failure, to be turned into an E2E scenario by hand."""
+    lines = [f"Given a {kind.replace('_', ' ')} loan of 1000 approved and 600 disbursed on {START.isoformat()}"]
+    for s in steps:
+        when = (START + datetime.timedelta(s["day"])).isoformat()
+        back = f", back-dated {s['back']} days" if s["back"] else ""
+        lines.append(f"When on {when}: {s['op']} amount {s['amount']}{back} (pick {s['pick']})")
+    return "\n".join(lines)

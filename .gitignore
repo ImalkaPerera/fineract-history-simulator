@@ -1,0 +1,3 @@
+.ahs-env-*.json
+findings-*.json
+__pycache__/

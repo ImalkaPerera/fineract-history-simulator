@@ -1,0 +1,90 @@
+# Account History Simulator (prototype)
+
+A personal GSoC 2027 prototype for Apache Fineract. Not an Apache Software Foundation project.
+Apache Fineract is a trademark of the Apache Software Foundation.
+
+A small prototype for the GSoC 2027 idea
+"[Random account histories to find money bugs](https://lists.apache.org/thread/o2sppwmkgpmlk9hf3gym5gykfq9bhlv6)"
+([write-up](https://gist.github.com/ImalkaPerera/1eb17d1f1e967a5ec4cfe428e9d2a568)).
+
+It plays random loan histories (disburse, repay, undo, refunds, chargebacks, write-off, charge-off, re-age, COB, ...)
+against a Fineract test server through the REST API, checks money rules after every step, and shrinks any failure
+to the few steps that cause it.
+
+This is a Python prototype to test the idea quickly. The GSoC project would rebuild it in Java inside Fineract's
+test modules, using `fineract-client-feign`, and print failures as Cucumber scenarios using the existing E2E steps.
+
+## Requirements
+
+- Python 3.10 or later. Standard library only, nothing to install.
+- A running Fineract test server with a throwaway database. **Never point it at real data**: it creates GL
+  accounts, products, clients and loans, and moves the tenant's business date.
+
+## Usage
+
+```
+python -m ahs replay                      # replay the fixed examples below and compare with the expected rule
+python -m ahs search --seconds 600        # random histories for 10 minutes; failures saved to findings-<seed>.json
+python -m ahs shrink findings-1.json      # shrink each failure found
+```
+
+Options: `--url https://localhost:8443`, `--user`, `--password`, `--tenant`, `--seed`, `--length`,
+`--include-known` (by default the search steers around failures already found, see `ahs/known.py`).
+
+The same seed always produces the same history, so any failure can be replayed.
+
+## Rules
+
+Checked after every step (`ahs/rules.py`, `ahs/loan.py`). Each compares two views of the same money; none needs
+to know the right amount.
+
+| Rule | Known exceptions |
+|---|---|
+| Debits equal credits for every transaction | |
+| A reversed transaction's journal entries net to zero on each account | |
+| Repayment schedule and loan summary agree | Interest on products that recalculate it |
+| Charges and loan summary agree | Written-off loans |
+| A loan cannot both owe money and be overpaid | |
+| A payment's portions add up to its amount | |
+| Outstanding principal matches the loan portfolio account | Charged-off loans |
+| The overpaid amount matches the overpayment liability account | |
+| Cash in the ledger matches the money that moved | |
+| A step never fails inside the server (HTTP 500 or a database error) | |
+| A refused step changes nothing | |
+| Undoing a transaction removes that transaction and nothing else | |
+| Undoing a step on the same day restores the balances from before it | |
+| Close of business never removes transactions | |
+
+These are a first proposal, to be agreed on the dev list.
+
+## Reported problems it found
+
+| Ticket | Example | Rule that fails |
+|---|---|---|
+| [FINERACT-3595](https://issues.apache.org/jira/browse/FINERACT-3595) | `3595-writeoff-after-payment` | Principal vs loan portfolio GL (-143.00 vs 0.00) |
+| [FINERACT-3596](https://issues.apache.org/jira/browse/FINERACT-3596) | `3596-waive-then-overpay` | Overpaid vs overpayment GL (74.70 vs 69.70) |
+| [FINERACT-3597](https://issues.apache.org/jira/browse/FINERACT-3597) | `3597-chargeback-then-disburse`, `3597-chargeback-refund-adjust` | Schedule vs summary (554.43 vs 709.43); principal vs GL (581.70 vs 426.70) |
+
+Each has a control (the same steps on the other loan type, or without the chargeback) that passes every rule.
+
+## A test run
+
+On apache/fineract develop at `dfc69ed7b7`, a laptop and a local PostgreSQL:
+
+- `replay`: all 7 examples gave the expected result.
+- `search --seconds 600 --seed 1 --include-known`: 83 histories of 14 steps (498 an hour, about 4,000 API calls),
+  7 distinct failures. It found the FINERACT-3595 pattern again by itself, with a different first payment.
+- `shrink`: each failure shrank from 14 steps to 2 to 4, in 15 to 67 seconds.
+
+## Limits
+
+- It checks that amounts agree, not that they are right: a wrong amount that is the same in the schedule, the
+  summary and the ledger passes.
+- Histories run one at a time, because the business date is tenant-wide.
+- The rule list and its exceptions are not agreed yet; some failures may turn out to be expected behaviour.
+- Some operations are mostly refused with these settings (for example re-amortize and the internal reprocess
+  endpoint), so they are rarely exercised.
+
+## Licence
+
+Apache License 2.0.
