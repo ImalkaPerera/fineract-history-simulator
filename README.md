@@ -67,6 +67,11 @@ These are a first proposal, to be agreed on the dev list.
 
 Each has a control (the same steps on the other loan type, or without the chargeback) that passes every rule.
 
+Also found while checking these rules for false alarms on healthy loans, not by the random search:
+[FINERACT-3613](https://issues.apache.org/jira/browse/FINERACT-3613). On a cumulative loan with interest
+recalculation, a payoff quote taken for a future date is too low when an installment falls due in between:
+paying it leaves the loan open with 12.43 owing.
+
 ## A test run
 
 On apache/fineract develop at `dfc69ed7b7`, a laptop and a local PostgreSQL:
