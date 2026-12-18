@@ -32,8 +32,9 @@ class Fineract:
         self.calls += 1
         payload = json.dumps(body) if body is not None else None
         for attempt in range(3):
+            reused = getattr(self._local, "conn", None) is not None
             try:
-                if getattr(self._local, "conn", None) is None:
+                if not reused:
                     self._local.conn = http.client.HTTPSConnection(self.host, self.port, context=self._tls, timeout=90)
                 self._local.conn.request(method, "/fineract-provider/api/v1" + path, payload, self._headers)
                 response = self._local.conn.getresponse()
@@ -43,9 +44,13 @@ class Fineract:
                 except ValueError:
                     data = {"raw": raw[:300].decode("utf8", "replace")}
                 return response.status, data
-            except (http.client.HTTPException, OSError):
-                self._local.conn = None  # reconnect and retry
-                if attempt == 2:
+            except (http.client.HTTPException, OSError) as error:
+                self._local.conn = None
+                # Reads are safe to repeat. A write is repeated only when a kept-alive connection had been
+                # closed by the server, so the request never reached it. After a timeout the server may
+                # still have done it, and sending it again would add a step the history does not know about.
+                stale = reused and isinstance(error, (ConnectionResetError, BrokenPipeError, http.client.RemoteDisconnected))
+                if attempt == 2 or not (method == "GET" or stale):
                     raise
 
     def ok(self, method, path, body=None):

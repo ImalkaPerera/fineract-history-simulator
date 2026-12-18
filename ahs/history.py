@@ -36,23 +36,31 @@ def play(fineract, env, kind, steps, include_known=False):
             step["result"] = loan.step(step, START + datetime.timedelta(current))
         except Violation as v:
             return v, i
+        except RuntimeError as error:
+            # Reading the loan back after a step was refused by the server (for example HTTP 500 on GET):
+            # that is a Fineract failure too, so report it like a rule failure and let it be shrunk.
+            return Violation("READ-FAILED-" + step["op"], str(error)[:400]), i
     return None, len(steps)
 
 
 def shrink(fineract, env, kind, steps, rule, include_known=False, budget=70):
-    """Remove steps and simplify values while the same rule still fails.
+    """Remove steps and simplify values while the same rule still fails at the same kind of step.
     Returns (shorter steps, number of replays, final failure text)."""
     replays = 0
-
-    def still_fails(candidate):
-        nonlocal replays
-        replays += 1
-        v, _ = play(fineract, env, kind, candidate, include_known)
-        return v is not None and v.rule == rule
 
     v, i = play(fineract, env, kind, steps, include_known)
     if not v or v.rule != rule:
         return steps, replays, "NOT REPRODUCED"
+    failing_op = steps[i]["op"]
+
+    def still_fails(candidate):
+        # Several bugs can break the same rule (FINERACT-3595 and -3597 both fail GL-PRINCIPAL), so a
+        # shorter history only counts if it also fails at the same operation. Otherwise shrinking could
+        # swap the bug that was found for a different one.
+        nonlocal replays
+        replays += 1
+        v, j = play(fineract, env, kind, candidate, include_known)
+        return v is not None and v.rule == rule and candidate[j]["op"] == failing_op
     # Keep only steps up to the failure that actually did something.
     steps = [s for s in steps[:i + 1] if s.get("result") or s is steps[i]]
 

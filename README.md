@@ -31,7 +31,8 @@ python -m ahs shrink findings-1.json      # shrink each failure found
 Options: `--url https://localhost:8443`, `--user`, `--password`, `--tenant`, `--seed`, `--length`,
 `--include-known` (by default the search steers around failures already found, see `ahs/known.py`).
 
-The same seed always produces the same history, so any failure can be replayed.
+The same seed always produces the same history, so any failure can be replayed. Shrinking keeps a shorter
+history only if the same rule fails at the same kind of step, so it cannot swap one bug for another.
 
 ## Rules
 

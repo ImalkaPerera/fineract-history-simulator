@@ -28,27 +28,46 @@ def search(args):
     fineract, env = connect(args)
     found = collections.OrderedDict()
     tried = collections.Counter()
-    started, seed, histories = time.time(), args.seed, 0
+    errors = []
+    out = f"findings-{args.seed}.json"
+    started, seed, histories, errors_in_a_row = time.time(), args.seed, 0, 0
     while time.time() - started < args.seconds:
         kind = KINDS[seed % len(KINDS)]
         steps = history.generate(seed, args.length)
-        failure, stop = history.play(fineract, env, kind, steps, args.include_known)
+        try:
+            failure, stop = history.play(fineract, env, kind, steps, args.include_known)
+        except Exception as error:  # setup refused, network down, ...: not a finding, but keep going
+            errors.append({"seed": seed, "kind": kind, "error": f"{type(error).__name__}: {error}"[:400]})
+            print(f"ERROR seed {seed}: {errors[-1]['error'][:200]}")
+            errors_in_a_row += 1
+            if errors_in_a_row >= 3:
+                print("3 errors in a row, stopping: is the server still up?")
+                break
+            seed += 1
+            continue
+        errors_in_a_row = 0
         for s in steps[:stop + 1]:
             tried[(s["op"], {True: "done", False: "refused", None: "skipped"}.get(s.get("result")))] += 1
         if failure:
             found.setdefault((kind, failure.rule), []).append({"seed": seed, "steps": steps, "failure": str(failure)})
+            save(out, found, args.include_known)  # saved as they are found, so a crash later loses nothing
         seed += 1
         histories += 1
-    elapsed = time.time() - started
+    elapsed = max(time.time() - started, 1)
     print(f"{histories} histories, {fineract.calls} API calls, {elapsed:.0f}s = {histories * 3600 / elapsed:.0f} histories/hour")
     print("operations (done/refused):", " ".join(
         f"{op}:{tried[(op, 'done')]}/{tried[(op, 'refused')]}" for op in sorted({o for o, _ in tried})))
     for (kind, rule), hits in sorted(found.items(), key=lambda x: -len(x[1])):
         print(f"FAIL {kind} {rule} x{len(hits)} first seed {hits[0]['seed']}: {hits[0]['failure'][:300]}")
-    out = f"findings-{args.seed}.json"
-    with open(out, "w") as f:
-        json.dump([{"kind": k, "rule": r, **hits[0], "include_known": args.include_known} for (k, r), hits in found.items()], f, indent=1)
+    if errors:
+        print(f"{len(errors)} histories could not run (not findings), first: {errors[0]['error'][:200]}")
+    save(out, found, args.include_known)
     print("saved", out)
+
+
+def save(out, found, include_known):
+    with open(out, "w") as f:
+        json.dump([{"kind": k, "rule": r, **hits[0], "include_known": include_known} for (k, r), hits in found.items()], f, indent=1)
 
 
 def shrink(args):
