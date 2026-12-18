@@ -68,6 +68,11 @@ These are a first proposal, to be agreed on the dev list.
 
 Each has a control (the same steps on the other loan type, or without the chargeback) that passes every rule.
 
+Found by the random search itself (seed 65 in the test run below), then shrunk from 14 steps to 3:
+[FINERACT-3614](https://issues.apache.org/jira/browse/FINERACT-3614). On a progressive loan with interest
+recalculation, a repayment after re-amortization fails with HTTP 500 ("Loop exceeded 400 iterations"):
+repay 100, re-amortize, repay 700.
+
 Also found while checking these rules for false alarms on healthy loans, not by the random search:
 [FINERACT-3613](https://issues.apache.org/jira/browse/FINERACT-3613). On a cumulative loan with interest
 recalculation, a payoff quote taken for a future date is too low when an installment falls due in between:
