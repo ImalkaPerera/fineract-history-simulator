@@ -65,7 +65,7 @@ class LoanUnderTest:
         day = max(START, today - datetime.timedelta(step["back"]))   # some steps are back-dated
         active = before.active()
         target = None
-        if not self.include_known and known.skip(op, self.kind, before):
+        if not self.include_known and known.skip(op, self.kind, before, today, step["amount"]):
             return None
 
         amount = dict(LOCALE, transactionDate=day.isoformat(), transactionAmount=step["amount"])

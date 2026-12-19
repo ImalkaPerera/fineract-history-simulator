@@ -36,4 +36,12 @@ EXAMPLES = {
         "ticket": "FINERACT-3597", "kind": "progressive", "expect": None,
         "steps": [step("repay", 31, 155), step("disburse", 40)],
     },
+    "3614-reamortize-then-repay": {
+        "ticket": "FINERACT-3614", "kind": "progressive_recalc", "expect": "SERVER-ERROR-repay",
+        "steps": [step("repay", 42), step("reAmortize", 42), step("repay", 63, 700)],
+    },
+    "3614-control-no-reamortize": {
+        "ticket": "FINERACT-3614", "kind": "progressive_recalc", "expect": None,
+        "steps": [step("repay", 42), step("repay", 63, 700)],
+    },
 }

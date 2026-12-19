@@ -4,7 +4,8 @@
   python -m ahs shrink  FINDINGS.json
   python -m ahs replay  [EXAMPLE ...]
 
-Common options: --url https://localhost:8443  --user mifos  --password password  --tenant default
+Common options, before or after the command:
+  --url https://localhost:8443  --user mifos  --password password  --tenant default
 """
 import argparse
 import collections
@@ -99,26 +100,40 @@ def replay(args):
     sys.exit(1 if failures else 0)
 
 
-def main():
+COMMON_OPTIONS = {
+    "--url": os.environ.get("FINERACT_URL", "https://localhost:8443"),
+    "--user": "mifos",
+    "--password": "password",
+    "--tenant": "default",
+}
+
+
+def build_parser():
     parser = argparse.ArgumentParser(prog="python -m ahs", description="Random loan histories against a Fineract test server.")
-    parser.add_argument("--url", default=os.environ.get("FINERACT_URL", "https://localhost:8443"))
-    parser.add_argument("--user", default="mifos")
-    parser.add_argument("--password", default="password")
-    parser.add_argument("--tenant", default="default")
+    # The same options are accepted after the command too. There they have no default of their own, so leaving
+    # one out does not overwrite a value given before the command.
+    after_command = argparse.ArgumentParser(add_help=False)
+    for option, default in COMMON_OPTIONS.items():
+        parser.add_argument(option, default=default)
+        after_command.add_argument(option, default=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("search", help="run random histories for a while and save the failures found")
+    p = sub.add_parser("search", parents=[after_command], help="run random histories for a while and save the failures found")
     p.add_argument("--seconds", type=int, default=600)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--length", type=int, default=14)
     p.add_argument("--include-known", action="store_true", help="do not steer around known failures")
     p.set_defaults(run=search)
-    p = sub.add_parser("shrink", help="shrink the failures in a findings file")
+    p = sub.add_parser("shrink", parents=[after_command], help="shrink the failures in a findings file")
     p.add_argument("findings")
     p.set_defaults(run=shrink)
-    p = sub.add_parser("replay", help="replay the fixed examples and compare with the expected result")
+    p = sub.add_parser("replay", parents=[after_command], help="replay the fixed examples and compare with the expected result")
     p.add_argument("examples", nargs="*", help="example names (default: all)")
     p.set_defaults(run=replay)
-    args = parser.parse_args()
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
     args.run(args)
 
 

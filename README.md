@@ -28,8 +28,12 @@ python -m ahs search --seconds 600        # random histories for 10 minutes; fai
 python -m ahs shrink findings-1.json      # shrink each failure found
 ```
 
-Options: `--url https://localhost:8443`, `--user`, `--password`, `--tenant`, `--seed`, `--length`,
-`--include-known` (by default the search steers around failures already found, see `ahs/known.py`).
+Options for every command: `--url https://localhost:8443`, `--user`, `--password`, `--tenant`.
+Options for `search`: `--seconds`, `--seed`, `--length`, `--include-known` (by default the search steers around
+failures already found, see `ahs/known.py`).
+
+The first run saves the products it created in `.ahs-env-<host>-<port>-<tenant>.json` and later runs reuse them.
+If the database was reset, they are created again.
 
 The same seed always produces the same history, so any failure can be replayed. Shrinking keeps a shorter
 history only if the same rule fails at the same kind of step, so it cannot swap one bug for another.
@@ -50,6 +54,7 @@ to know the right amount.
 | Outstanding principal matches the loan portfolio account | Charged-off loans |
 | The overpaid amount matches the overpayment liability account | |
 | Cash in the ledger matches the money that moved | |
+| A fully paid loan leaves nothing in the receivable accounts | Written-off and charged-off loans |
 | A step never fails inside the server (HTTP 500 or a database error) | |
 | A refused step changes nothing | |
 | Undoing a transaction removes that transaction and nothing else | |
@@ -71,7 +76,7 @@ Each has a control (the same steps on the other loan type, or without the charge
 Found by the random search itself (seed 65 in the test run below), then shrunk from 14 steps to 3:
 [FINERACT-3614](https://issues.apache.org/jira/browse/FINERACT-3614). On a progressive loan with interest
 recalculation, a repayment after re-amortization fails with HTTP 500 ("Loop exceeded 400 iterations"):
-repay 100, re-amortize, repay 700.
+repay 100, re-amortize, repay 700 (example `3614-reamortize-then-repay`).
 
 Also found while checking these rules for false alarms on healthy loans, not by the random search:
 [FINERACT-3613](https://issues.apache.org/jira/browse/FINERACT-3613). On a cumulative loan with interest
@@ -86,6 +91,10 @@ On apache/fineract develop at `dfc69ed7b7`, a laptop and a local PostgreSQL:
 - `search --seconds 600 --seed 1 --include-known`: 83 histories of 14 steps (498 an hour, about 4,000 API calls),
   7 distinct failures. It found the FINERACT-3595 pattern again by itself, with a different first payment.
 - `shrink`: each failure shrank from 14 steps to 2 to 4, in 15 to 67 seconds.
+
+## Tests of the tool itself
+
+`python -m unittest` checks the rules, the generator, the shrinker and the known list. It needs no server.
 
 ## Limits
 

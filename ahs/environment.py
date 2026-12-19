@@ -93,13 +93,31 @@ def create(fineract):
     return {"gl": gl, "fee_charge": fee, "penalty_charge": penalty, "products": products}
 
 
+def still_exists(fineract, env):
+    """False if the database was reset since the setup was saved. Ids are reused in a new database, so compare
+    the products' unique names too."""
+    for product in env["products"].values():
+        status, found = fineract.request("GET", f"/loanproducts/{product['id']}")
+        if status == 404:
+            return False
+        if status >= 300:  # wrong password, server starting, ...: says nothing about the setup
+            raise RuntimeError(f"could not check the saved setup: GET /loanproducts/{product['id']} -> {status}")
+        if found.get("name") != product["request"]["name"]:
+            return False
+    return True
+
+
 def load_or_create(fineract, cache_file):
-    """Reuse the setup from an earlier run on the same server, or create it."""
+    """Reuse the setup from an earlier run if this server still has it, or create it."""
     try:
         with open(cache_file) as f:
-            return json.load(f)
+            env = json.load(f)
+        if still_exists(fineract, env):
+            return env
+        print(f"{cache_file} is from another database, creating a new setup")
     except FileNotFoundError:
-        env = create(fineract)
-        with open(cache_file, "w") as f:
-            json.dump(env, f, indent=1)
-        return env
+        pass
+    env = create(fineract)
+    with open(cache_file, "w") as f:
+        json.dump(env, f, indent=1)
+    return env

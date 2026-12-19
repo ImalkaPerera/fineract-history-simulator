@@ -82,3 +82,10 @@ def check(snapshot, gl, kind):
     moved = sum((money(t["amount"]) * direction(t) for t in snapshot.active()), Decimal(0))
     if by_account["cash"] != moved:
         raise Violation("GL-CASH", f"GL {by_account['cash']} vs transactions {moved}")
+
+    # A loan that was fully paid leaves nothing in the receivable accounts. Written-off and charged-off loans are
+    # left out until their exceptions are agreed.
+    if snapshot.status == "Closed (obligations met)" and not snapshot.charged_off:
+        left = {a: str(by_account[a]) for a in ("interest_receivable", "fee_receivable", "penalty_receivable") if by_account[a]}
+        if left:
+            raise Violation("CLOSED-RECEIVABLE", f"closed loan left {left}")
